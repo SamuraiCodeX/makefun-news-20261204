@@ -14,8 +14,6 @@ import hashlib
 import sys
 from pathlib import Path
 
-from PIL import Image
-
 HERE = Path(__file__).resolve().parent
 SOURCE_IMAGE = HERE / "entry.jpg"
 OUTPUT_DIR = Path("/output")
@@ -25,6 +23,45 @@ MAX_BYTES = 1 * 1024 * 1024
 def fail(message):
     print(f"error: {message}", file=sys.stderr)
     return 1
+
+
+def jpeg_size(path):
+    """Read (width, height) from a JPEG file's SOF marker, stdlib only.
+
+    Returns None if the file is not a JPEG or no SOF0/SOF2 marker is
+    found. The output image is a JPEG in both files, even the one
+    named entry.png, so this parser works for both of them.
+    """
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    if len(data) < 4 or data[0:2] != b"\xff\xd8":
+        return None
+    pos = 2
+    while pos + 4 <= len(data):
+        if data[pos] != 0xFF:
+            return None
+        marker = data[pos + 1]
+        if marker == 0xD8 or marker == 0x01:
+            pos += 2
+            continue
+        if marker == 0xD9:
+            return None
+        if pos + 4 > len(data):
+            return None
+        length = int.from_bytes(data[pos + 2:pos + 4], "big")
+        if length < 2 or pos + 2 + length > len(data):
+            return None
+        if marker in (0xC0, 0xC2):
+            segment = data[pos + 4:pos + 2 + length]
+            if len(segment) < 5:
+                return None
+            height = int.from_bytes(segment[1:3], "big")
+            width = int.from_bytes(segment[3:5], "big")
+            return (width, height)
+        pos += 2 + length
+    return None
 
 
 def main():
@@ -51,13 +88,14 @@ def main():
             f"sha256 {hashlib.sha256(written).hexdigest()}"
         )
 
-    # Validate the written outputs with Pillow: each must be 1024x1024.
+    # Validate the written outputs from their JPEG headers: each must
+    # be 1024x1024. Pure standard library, no external dependency.
     for name in ("entry.png", "entry.jpg"):
-        with Image.open(OUTPUT_DIR / name) as picture:
-            if picture.size != (1024, 1024):
-                return fail(
-                    f"{name} is {picture.size}, expected (1024, 1024)"
-                )
+        size = jpeg_size(OUTPUT_DIR / name)
+        if size is None:
+            return fail(f"{name} is not a readable JPEG")
+        if size != (1024, 1024):
+            return fail(f"{name} is {size}, expected (1024, 1024)")
         print(f"{name}: validated 1024x1024")
 
     return 0
