@@ -15,6 +15,8 @@ No network. Deterministic: both runs write identical bytes.
 Run: `python3 main.py`
 
 Output verification: after writing, main.py re-opens both outputs
-with Pillow and checks each one is exactly 1024x1024 pixels; a
-mismatch exits non-zero with an error message. Two runs produce
-byte-identical outputs, confirmed by the printed sha256 of each file.
+and checks each one is exactly 1024x1024 pixels using a pure
+standard-library JPEG header parser (no Pillow or other external
+dependency); a mismatch exits non-zero with an error message. Two
+runs produce byte-identical outputs, confirmed by the printed sha256
+of each file.
