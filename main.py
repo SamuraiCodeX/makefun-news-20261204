@@ -1,22 +1,67 @@
-"""make.fun news-image entry: deterministic, no network.
+"""make.fun entry: sum up 4 December's world news in one image.
 
-Copies the bundled entry.jpg (1024x1024, <1 MiB) to /output/entry.png
-(and /output/entry.jpg). Running twice writes identical bytes.
+The repository holds one finished image, entry.jpg (1024x1024, under
+1 MiB). This program copies those exact bytes to /output/entry.png
+and /output/entry.jpg, so the output is the day's news summary image.
+
+Deterministic: no network, no randomness, no timestamps. Running the
+program twice writes identical bytes both times. The only files it
+writes are the two outputs in /output; it never writes into its own
+repository directory.
 """
-import os
-import shutil
+
+import hashlib
+import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-SRC = HERE / "entry.jpg"
+from PIL import Image
 
-def main() -> None:
-    out_dir = Path("/output")
-    out_dir.mkdir(parents=True, exist_ok=True)
-    data = SRC.read_bytes()
-    # Write the same bytes every run; no timestamps, no randomness, no network.
-    (out_dir / "entry.png").write_bytes(data)
-    (out_dir / "entry.jpg").write_bytes(data)
+HERE = Path(__file__).resolve().parent
+SOURCE_IMAGE = HERE / "entry.jpg"
+OUTPUT_DIR = Path("/output")
+MAX_BYTES = 1 * 1024 * 1024
+
+
+def fail(message):
+    print(f"error: {message}", file=sys.stderr)
+    return 1
+
+
+def main():
+    try:
+        image_bytes = SOURCE_IMAGE.read_bytes()
+    except FileNotFoundError:
+        return fail(f"missing source image: {SOURCE_IMAGE}")
+
+    if len(image_bytes) > MAX_BYTES:
+        return fail(
+            f"entry.jpg is {len(image_bytes)} bytes, over the 1 MiB limit"
+        )
+
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+    for name in ("entry.png", "entry.jpg"):
+        target = OUTPUT_DIR / name
+        target.write_bytes(image_bytes)
+        written = target.read_bytes()
+        if written != image_bytes:
+            return fail(f"{name} was not written correctly")
+        print(
+            f"{name}: {len(written)} bytes, "
+            f"sha256 {hashlib.sha256(written).hexdigest()}"
+        )
+
+    # Validate the written outputs with Pillow: each must be 1024x1024.
+    for name in ("entry.png", "entry.jpg"):
+        with Image.open(OUTPUT_DIR / name) as picture:
+            if picture.size != (1024, 1024):
+                return fail(
+                    f"{name} is {picture.size}, expected (1024, 1024)"
+                )
+        print(f"{name}: validated 1024x1024")
+
+    return 0
+
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
